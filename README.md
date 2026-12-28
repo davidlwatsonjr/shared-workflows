@@ -7,7 +7,6 @@ Reusable GitHub Actions and workflow contracts for Node.js 24 projects. MIT lice
 | Action | Purpose | Caller permissions |
 |---|---|---|
 | `actions/release-policy` | Run existing release contract and stamp tests; enforce append-only notes and version policy on pull requests. | `contents: read` |
-
 | `actions/release-prepare` | Test release contract, check previous SHA when present, prepare frontend release plan (no publish). | `contents: read`, `issues: read`; caller supplies `GH_TOKEN` and `before-sha`. |
 
 Example (replace the placeholder with a reviewed, tested commit SHA):

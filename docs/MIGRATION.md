@@ -25,7 +25,7 @@ Open issue-agent rollout PRs: Arcade #69, SpeakEasy #24, NextHarbor #16, Captain
 
 ## Rollout progress
 
-Initial release-policy action passed seven local contract tests and shared GitHub CI; consumer PRs Arcade #70, SpeakEasy #25, NextHarbor #17, Captain's Log #35 all passed their release-policy and companion CI workflows at their original heads. Issue-agent rollout PRs merged independently; defer shared issue-agent extraction until owner live acceptance. The next lower-risk extraction is the byte-identical frontend release preparation block, with mock GitHub CLI and plan output verification in shared CI.
+Initial release-policy action passed seven local contract tests and shared GitHub CI; consumer PRs Arcade #70, SpeakEasy #25, NextHarbor #17, Captain's Log #35 all passed their release-policy and companion CI workflows at their original heads. Issue-agent rollout PRs merged independently; defer shared issue-agent extraction until owner live acceptance. The byte-identical frontend release preparation block is now a separate composite action; [shared CI](https://github.com/davidlwatsonjr/shared-workflows/actions/runs/52309667547) passed a mocked GitHub CLI invocation and exact plan output/file verification. Consumer PRs: Arcade #71, SpeakEasy #26, NextHarbor #18, Captain's Log #36. These remain unmerged, with consumer CI pending at creation; the production-only step is deliberately skipped on PRs. The next authorized deployment must verify the real release. Main rule creation is pending owner authentication; read-only default token, disabled Actions PR creation/approval, full-SHA pin enforcement and external-fork approval are verified. No consumer main branch was changed by this migration.
 
 ## Rollout gate
 
