@@ -1,0 +1,32 @@
+name: Shared workflow CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: ./actions/release-policy
+      - name: Verify immutable references
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          for p in [*pathlib.Path('.github/workflows').glob('*.yml'), *pathlib.Path('actions').rglob('action.yml')]:
+              for line in p.read_text().splitlines():
+                  match = re.search(r'\buses:\s*([^\s#]+)', line)
+                  if match and not match[1].startswith('./'):
+                      assert re.fullmatch(r'.+@[0-9a-f]{40}', match[1]), (p, line)
+          PY

@@ -1,0 +1,14 @@
+name: Release policy
+description: Check caller release contract and enforce append-only release notes on pull requests.
+runs:
+  using: composite
+  steps:
+    - name: Test release contract
+      shell: bash
+      run: node --test scripts/release-contract.node.mjs scripts/release-stamp.node.mjs
+    - name: Check pull request release policy
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: node scripts/release.mjs check "$BASE_SHA"
