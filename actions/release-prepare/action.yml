@@ -1,0 +1,25 @@
+name: Prepare frontend release
+description: Test the caller release contract and prepare a non-publishing frontend release plan.
+inputs:
+  before-sha:
+    description: Previous push SHA (empty for workflow_dispatch).
+    required: false
+    default: ''
+outputs:
+  plan:
+    description: Base64-encoded release plan.
+    value: ${{ steps.prepare.outputs.plan }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare release plan
+      id: prepare
+      shell: bash
+      env:
+        BEFORE_SHA: ${{ inputs.before-sha }}
+      run: |
+        node --test scripts/release-contract.node.mjs scripts/release-stamp.node.mjs
+        if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+          node scripts/release.mjs check "$BEFORE_SHA"
+        fi
+        node scripts/release.mjs prepare v frontend

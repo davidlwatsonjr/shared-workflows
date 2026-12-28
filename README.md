@@ -8,6 +8,8 @@ Reusable GitHub Actions and workflow contracts for Node.js 24 projects. MIT lice
 |---|---|---|
 | `actions/release-policy` | Run existing release contract and stamp tests; enforce append-only notes and version policy on pull requests. | `contents: read` |
 
+| `actions/release-prepare` | Test release contract, check previous SHA when present, prepare frontend release plan (no publish). | `contents: read`, `issues: read`; caller supplies `GH_TOKEN` and `before-sha`. |
+
 Example (replace the placeholder with a reviewed, tested commit SHA):
 
 ```yaml
@@ -32,4 +34,21 @@ jobs:
       - uses: davidlwatsonjr/shared-workflows/actions/release-policy@<reviewed-commit-sha>
 ```
 
-The action runs against the caller checkout; it requires the caller's three existing release scripts (including the stamp module). Existing workflow triggers, job names, and project-specific tests remain local. See [migration plan](docs/MIGRATION.md) and [security policy](SECURITY.md).
+The action runs against the caller checkout; it requires the caller's existing release scripts and tests (including the stamp module). Existing workflow triggers, job names, and project-specific tests remain local. See [migration plan](docs/MIGRATION.md) and [security policy](SECURITY.md).
+
+## Prepare release
+
+Call in the existing build job after full-history checkout and Node setup. Preserve production-only event/ref guards on the caller step and its `id: release`:
+
+```yaml
+- name: Prepare production release
+  id: release
+  if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+  uses: davidlwatsonjr/shared-workflows/actions/release-prepare@<reviewed-commit-sha>
+  env:
+    GH_TOKEN: ${{ github.token }}
+  with:
+    before-sha: ${{ github.event.before }}
+```
+
+The `plan` output and `.release-plan.json` stay compatible with existing build/deploy/publish steps. This action cannot publish a release. Keep live verification and publishing in caller jobs.

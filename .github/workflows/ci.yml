@@ -30,3 +30,34 @@ jobs:
                   if match and not match[1].startswith('./'):
                       assert re.fullmatch(r'.+@[0-9a-f]{40}', match[1]), (p, line)
           PY
+      - name: Set up isolated release preparation fixture
+        shell: bash
+        run: |
+          # All GitHub CLI calls are mocked and the workflow has no write access.
+          mkdir -p "$RUNNER_TEMP/release-fixture-bin"
+          cat > "$RUNNER_TEMP/release-fixture-bin/gh" <<'SH'
+          #!/bin/bash
+          set -eu
+          [[ "$1" == api && "$2" == --paginate && "$3" == --slurp ]]
+          echo '[[]]'
+          SH
+          chmod +x "$RUNNER_TEMP/release-fixture-bin/gh"
+          echo "$RUNNER_TEMP/release-fixture-bin" >> "$GITHUB_PATH"
+          echo '{"version":"0.1.0"}' > package.json
+      - id: prepare
+        uses: ./actions/release-prepare
+        with:
+          before-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Verify plan output and file
+        env:
+          PLAN: ${{ steps.prepare.outputs.plan }}
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const plan = JSON.parse(Buffer.from(process.env.PLAN, 'base64'));
+          assert.deepEqual(plan, JSON.parse(readFileSync('.release-plan.json')));
+          assert.equal(plan.manifest.build, process.env.GITHUB_SHA);
+          assert.equal(plan.prefix,'v');
+          assert.match(plan.tag, /^v0\.\d+\.\d+$/);
+          JS
