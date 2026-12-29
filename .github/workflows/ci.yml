@@ -20,7 +20,7 @@ jobs:
           package-manager-cache: false
       - uses: ./actions/release-policy
       - name: Test release batching contract
-        run: node --test scripts/release-batch.node.mjs
+        run: node --test scripts/release-batch.node.mjs scripts/release-attempt.node.mjs
       - name: Create read-only batch fixture
         id: batch-fixture
         shell: bash
