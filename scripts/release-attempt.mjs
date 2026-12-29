@@ -59,10 +59,13 @@ export function recordVerification(a,kind,identity){
 function expected(a){
  return Object.fromEntries(order.map(k=>[k,a.deploy.includes(k)?a.steps[k].identity:a.before[k]]));
 }
-export function finishAttempt(a,live,{published}={}){
+export function verifyAttemptLive(a,live){
  validateRecord(a);
  need(a.status==='open'&&a.deploy.every(k=>a.steps[k].status==='verified'),'Attempt not fully verified');
  need(identitiesMatch(expected(a),live),'Live identity differs from verified components');
+}
+export function finishAttempt(a,live,{published}={}){
+ verifyAttemptLive(a,live);
  need(!a.deploy.includes('frontend')||published===true,'Frontend release not published');
  return {...structuredClone(a),status:'complete'};
 }
