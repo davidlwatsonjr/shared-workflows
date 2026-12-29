@@ -51,3 +51,7 @@ Call in the existing build job after full-history checkout and Node setup. Prese
 ```
 
 The `plan` output and `.release-plan.json` stay compatible with existing build/deploy/publish steps. This action cannot publish a release. Keep live verification and publishing in caller jobs.
+
+## Release batching pilot
+
+`actions/release-batch-plan` is a read-only planner consuming caller-owned verified component baselines and push timestamps. It makes no deployment or publication changes. See [release batching contract and rollback](docs/RELEASE-BATCHING.md); rollout is tracked in #2.

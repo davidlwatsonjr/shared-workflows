@@ -1,0 +1,18 @@
+name: Plan release batch (read only)
+description: Calculate a release decision against independently verified component baselines. Does not deploy or publish.
+inputs:
+  state:
+    description: Trusted caller state JSON; see docs/RELEASE-BATCHING.md.
+    required: true
+outputs:
+  plan:
+    description: JSON containing status, candidate, ordered components and dueAt.
+    value: ${{ steps.plan.outputs.plan }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        RELEASE_BATCH_STATE: ${{ inputs.state }}
+      run: node "$GITHUB_ACTION_PATH/../../scripts/release-batch.mjs"

@@ -19,6 +19,31 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - uses: ./actions/release-policy
+      - name: Test release batching contract
+        run: node --test scripts/release-batch.node.mjs
+      - name: Create read-only batch fixture
+        id: batch-fixture
+        shell: bash
+        run: |
+          node --input-type=module - <<'JS'
+          import {appendFileSync} from 'node:fs';
+          const base=process.env.GITHUB_SHA;
+          const verified={base,verified:true};
+          const state={candidate:base,mode:'batched',emergency:false,unresolved:false,components:{frontend:verified,api:verified},rules:{frontend:[],api:[],shared:[],ignored:[]}};
+          appendFileSync(process.env.GITHUB_OUTPUT,'state='+JSON.stringify(state)+'\n');
+          JS
+      - uses: ./actions/release-batch-plan
+        id: batch
+        with:
+          state: ${{ steps.batch-fixture.outputs.state }}
+      - name: Verify batch action no-op
+        env:
+          PLAN: ${{ steps.batch.outputs.plan }}
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          assert.deepEqual(JSON.parse(process.env.PLAN),{status:'noop',candidate:process.env.GITHUB_SHA,deploy:[],dueAt:null});
+          JS
       - name: Verify immutable references
         shell: bash
         run: |
