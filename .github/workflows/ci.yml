@@ -84,5 +84,7 @@ jobs:
           assert.deepEqual(plan, JSON.parse(readFileSync('.release-plan.json')));
           assert.equal(plan.manifest.build, process.env.GITHUB_SHA);
           assert.equal(plan.prefix,'v');
-          assert.match(plan.tag, /^v0\.\d+\.\d+$/);
+          assert.match(plan.tag, /^v\d+\.\d+\.\d+$/);
+          assert.equal(plan.tag, 'v'+plan.manifest.version);
+          assert.equal(plan.entry.version, plan.manifest.version);
           JS
