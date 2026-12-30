@@ -21,6 +21,8 @@ jobs:
       - uses: ./actions/release-policy
       - name: Test Project membership reconciliation
         run: node --test scripts/project-membership.node.mjs
+      - name: Test missing issue priority reconciliation
+        run: node --test scripts/priority-exceptions.node.mjs
       - name: Test release batching contract
         run: node --test scripts/release-batch.node.mjs scripts/release-attempt.node.mjs scripts/release-orchestrator.node.mjs
       - name: Create read-only batch fixture
