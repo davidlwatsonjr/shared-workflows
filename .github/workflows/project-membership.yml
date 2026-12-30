@@ -10,7 +10,7 @@ on:
         default: 0
       audit-only:
         type: boolean
-        default: false
+        default: true
     secrets:
       PROJECT_TOKEN:
         required: true
@@ -89,10 +89,15 @@ jobs:
               [[ -n "$issue" ]] || continue
               item=$(awk -F '\t' -v id="$issue" '$1==id {print $2; exit}' <<< "$existing")
               if [[ -z "$item" ]]; then
-                # Recheck state immediately before applying; never backfill closed issues.
-                state=$(api graphql -f query='query($issue:ID!){node(id:$issue){... on Issue{state}}}' \
-                  -f issue="$issue" --jq '.data.node.state // empty')
-                [[ "$state" == OPEN ]] || continue
+                # Recheck state and repository immediately before applying; never backfill closed/transferred issues.
+                candidate=$(api graphql -f query='query($issue:ID!){node(id:$issue){... on Issue{id state repository{nameWithOwner}}}}' \
+                  -f issue="$issue" --jq '.data.node')
+                [[ "$(jq -r '.id // empty' <<< "$candidate")" == "$issue" ]] || { echo "::error::Issue lookup did not return the expected issue"; exit 1; }
+                state=$(jq -r '.state // empty' <<< "$candidate")
+                [[ "$state" == OPEN || "$state" == CLOSED ]] || { echo "::error::Issue state is unavailable"; exit 1; }
+                candidate_repo=$(jq -r '.repository.nameWithOwner // empty' <<< "$candidate")
+                [[ -n "$candidate_repo" ]] || { echo "::error::Issue repository is unavailable"; exit 1; }
+                [[ "$state" == OPEN && "$candidate_repo" == "$REPOSITORY" ]] || continue
                 missing=$((missing + 1))
                 if [[ "$AUDIT_ONLY" == true ]]; then continue; fi
                 item=$(api graphql -f query='mutation($project:ID!,$issue:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$issue}){item{id}}}' \
@@ -104,12 +109,16 @@ jobs:
               # Status sync does not initialize a newly added item when the native
               # item-added workflow is disabled. Copy the live issue's exact status
               # only into a blank Project field. Never override a nonblank status.
-              current=$(api graphql -f query='query($item:ID!){node(id:$item){... on ProjectV2Item{content{... on Issue{state status{name}}} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
+              current=$(api graphql -f query='query($item:ID!){node(id:$item){... on ProjectV2Item{content{... on Issue{id state repository{nameWithOwner} status{name}}} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
                 -f item="$item" --jq '.data.node')
               state=$(jq -r '.content.state // empty' <<< "$current")
               status=$(jq -r '.content.status.name // empty' <<< "$current")
               board_status=$(jq -r '.fieldValueByName.name // empty' <<< "$current")
-              [[ "$state" == OPEN ]] || continue
+              [[ "$(jq -r '.content.id // empty' <<< "$current")" == "$issue" ]] || { echo "::error::Project item does not reference expected issue"; exit 1; }
+              [[ "$state" == OPEN || "$state" == CLOSED ]] || { echo "::error::Issue state is unavailable"; exit 1; }
+              current_repo=$(jq -r '.content.repository.nameWithOwner // empty' <<< "$current")
+              [[ -n "$current_repo" ]] || { echo "::error::Issue repository is unavailable"; exit 1; }
+              [[ "$state" == OPEN && "$current_repo" == "$REPOSITORY" ]] || continue
               if [[ -n "$board_status" ]]; then
                 if [[ "$board_status" != "$status" ]]; then mismatch=$((mismatch + 1)); fi
                 continue
@@ -125,9 +134,9 @@ jobs:
               result=$(api graphql -f query='mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}' \
                 -f project="$project" -f item="$item" -f field="$field" -f option="$option" --jq '.data.updateProjectV2ItemFieldValue.projectV2Item.id // empty')
               [[ "$result" == "$item" ]] || { echo "::error::Status initialization did not return the expected item"; exit 1; }
-              verified=$(api graphql -f query='query($item:ID!){node(id:$item){... on ProjectV2Item{content{... on Issue{state status{name}}} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
+              verified=$(api graphql -f query='query($item:ID!){node(id:$item){... on ProjectV2Item{content{... on Issue{id state repository{nameWithOwner} status{name}}} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
                 -f item="$item" --jq '.data.node')
-              if [[ "$(jq -r '.content.status.name // empty' <<< "$verified")" != "$status" || "$(jq -r '.fieldValueByName.name // empty' <<< "$verified")" != "$status" ]]; then
+              if [[ "$(jq -r '.content.id // empty' <<< "$verified")" != "$issue" || "$(jq -r '.content.state // empty' <<< "$verified")" != OPEN || "$(jq -r '.content.repository.nameWithOwner // empty' <<< "$verified")" != "$REPOSITORY" || "$(jq -r '.content.status.name // empty' <<< "$verified")" != "$status" || "$(jq -r '.fieldValueByName.name // empty' <<< "$verified")" != "$status" ]]; then
                 echo "::error::Status initialization readback differs; review before retrying"
                 exit 1
               fi
