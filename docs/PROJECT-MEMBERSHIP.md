@@ -1,6 +1,6 @@
 # Project membership automation
 
-The reusable `.github/workflows/project-membership.yml` workflow adds missing open-issue memberships and seeds **only a blank Project Status** using the live issue's exact current status option. Existing nonblank discrepancies and unmatched options are reported, not overwritten. It never writes Priority, Rank, or any other field, removes items, or backfills closed issues. GitHub's native issue fields and status syncing remain authoritative. Native status sync does not initialize new items when the built-in Item added workflow is disabled; the initialization step reads the issue status immediately before writing and verifies the issue and item afterwards. A statusless issue stays statusless. The live pilot must verify this public-preview API before wider rollout.
+The reusable `.github/workflows/project-membership.yml` workflow adds missing open-issue memberships and seeds **only a blank Project Status** using the live issue's exact current status option. Existing nonblank discrepancies and unmatched options are reported, not overwritten. It never writes Priority, Rank, or any other field, removes items, or backfills closed issues. GitHub's native issue fields and status syncing remain authoritative. Native status sync does not initialize new items when the built-in Item added workflow is disabled; the initialization step reads the issue status immediately before writing and verifies the issue and item afterwards. A statusless issue stays statusless. The live pilot must verify this public-preview API before wider rollout. Audit-only is the reusable workflow's default. Because native sync is bidirectional and the API has no atomic compare-and-set, concurrent issue status edits could race initialization; run the first repair when no conflicting edits are in progress, check readback, and stop on any discrepancy. Neither the workflow nor rollback changes view configurations or deletes Project fields.
 
 ## Caller contract
 
@@ -37,7 +37,7 @@ jobs:
 
 1. Configure the secret after review and pilot in one repository.
 2. Run manual dispatch with audit-only enabled. Compare missing counts against GitHub's project views before repairing.
-3. Dispatch with audit-only disabled; confirm open issues were added and their native Status and Priority match the issue. Do not modify those fields in automation.
+3. Dispatch with audit-only disabled; confirm open issues were added and their native Status and Priority match the issue. Priority must remain unchanged; only a blank Project Status can be initialized.
 4. Repeat audit-only; both Projects should report zero missing, zero blank Status values for issues with an actual status, and zero discrepancies. Confirm an already-present issue is unchanged.
 5. Add the pinned caller to other active repositories using their existing review gates. Include the caller when onboarding new repositories.
 6. Keep scheduled reconciliation: simultaneous issue events may replace a pending concurrency job, and the schedule catches any missed membership. Missing credentials or API errors fail the workflow.
