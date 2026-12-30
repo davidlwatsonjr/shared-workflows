@@ -1,0 +1,95 @@
+name: Reconcile issue project membership
+on:
+  workflow_call:
+    inputs:
+      aggregate-project-number:
+        type: number
+        required: true
+      dedicated-project-number:
+        type: number
+        default: 0
+      audit-only:
+        type: boolean
+        default: false
+    secrets:
+      PROJECT_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  membership:
+    if: github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: project-membership-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Check and reconcile open issue memberships
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ISSUE_ID: ${{ github.event.issue.node_id }}
+          AGGREGATE: ${{ inputs.aggregate-project-number }}
+          DEDICATED: ${{ inputs.dedicated-project-number }}
+          AUDIT_ONLY: ${{ inputs.audit-only }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "::error::PROJECT_TOKEN is not configured"
+            exit 1
+          fi
+          [[ "$AGGREGATE" =~ ^[1-9][0-9]*$ && "$DEDICATED" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$REPOSITORY" == "$OWNER/"* ]] || exit 1
+
+          # Do not log issue/project data, credentials or raw API responses.
+          api() {
+            if ! gh api "$@" 2>/dev/null; then
+              echo "::error::GitHub API request failed; verify project and repository permissions" >&2
+              return 1
+            fi
+          }
+
+          if [[ "$EVENT" == issues ]]; then
+            [[ "$ACTION" == opened || "$ACTION" == reopened ]] || exit 0
+            [[ -n "$ISSUE_ID" ]] || exit 1
+            issues="$ISSUE_ID"
+          else
+            issues=$(api --paginate "repos/$REPOSITORY/issues?state=open&per_page=100" \
+              --jq '.[] | select(.pull_request == null) | .node_id')
+          fi
+
+          projects=("$AGGREGATE")
+          if [[ "$DEDICATED" != 0 && "$DEDICATED" != "$AGGREGATE" ]]; then
+            projects+=("$DEDICATED")
+          fi
+
+          for number in "${projects[@]}"; do
+            project=$(api graphql -f query='query($owner:String!,$number:Int!){user(login:$owner){projectV2(number:$number){id}}}' \
+              -f owner="$OWNER" -F number="$number" --jq '.data.user.projectV2.id // empty')
+            [[ -n "$project" ]] || { echo "::error::Project is not accessible"; exit 1; }
+            existing=$(api graphql --paginate -f query='query($project:ID!,$endCursor:String){node(id:$project){... on ProjectV2{items(first:100,after:$endCursor){nodes{content{... on Issue{id}}} pageInfo{hasNextPage endCursor}}}}}' \
+              -f project="$project" --jq '.data.node.items.nodes[] | .content.id // empty')
+            missing=0
+            added=0
+            while IFS= read -r issue; do
+              [[ -n "$issue" ]] || continue
+              if grep -Fxq -- "$issue" <<< "$existing"; then continue; fi
+              # Recheck state immediately before applying; never backfill closed issues.
+              state=$(api graphql -f query='query($issue:ID!){node(id:$issue){... on Issue{state}}}' \
+                -f issue="$issue" --jq '.data.node.state // empty')
+              [[ "$state" == OPEN ]] || continue
+              missing=$((missing + 1))
+              if [[ "$AUDIT_ONLY" == true ]]; then continue; fi
+              item=$(api graphql -f query='mutation($project:ID!,$issue:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$issue}){item{id}}}' \
+                -f project="$project" -f issue="$issue" --jq '.data.addProjectV2ItemById.item.id // empty')
+              [[ -n "$item" ]] || { echo "::error::Project membership mutation did not return an item"; exit 1; }
+              added=$((added + 1))
+            done <<< "$issues"
+            printf 'Project membership: %s missing, %s added (audit-only: %s)\n' "$missing" "$added" "$AUDIT_ONLY"
+          done
