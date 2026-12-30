@@ -1,0 +1,96 @@
+name: Reconcile missing issue priorities
+on:
+  workflow_call:
+    inputs:
+      audit-only:
+        type: boolean
+        default: true
+
+permissions:
+  issues: write
+
+jobs:
+  priority-exceptions:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: issue-priority-exceptions-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Reconcile needs-priority label
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AUDIT_ONLY: ${{ inputs.audit-only }}
+        run: |
+          set -euo pipefail
+          [[ -n "${GH_TOKEN:-}" && "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 1
+          [[ "$AUDIT_ONLY" == true || "$AUDIT_ONLY" == false ]] || exit 1
+          label=needs-priority
+          api() {
+            if ! gh api -H 'X-GitHub-Api-Version: 2026-03-10' "$@" 2>/dev/null; then
+              echo '::error::Issue priority reconciliation API request failed' >&2
+              return 1
+            fi
+          }
+          if [[ "$EVENT" == issues ]]; then
+            case "$ACTION" in
+              opened|reopened|closed|status_changed|field_added|field_removed) ;;
+              *) exit 0 ;;
+            esac
+            [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 1
+            numbers="$ISSUE_NUMBER"
+          elif [[ "$EVENT" == schedule || "$EVENT" == workflow_dispatch ]]; then
+            open=$(api --paginate "repos/$REPOSITORY/issues?state=open&per_page=100" --jq '.[] | select(.pull_request == null) | .number')
+            closed=$(api --paginate "repos/$REPOSITORY/issues?state=closed&labels=$label&per_page=100" --jq '.[] | select(.pull_request == null) | .number')
+            numbers=$(printf '%s\n%s\n' "$open" "$closed" | sort -u)
+          else
+            exit 0
+          fi
+          checked=0; missing=0; added=0; removed=0
+          while IFS= read -r number; do
+            [[ -n "$number" ]] || continue
+            [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
+            path="repos/$REPOSITORY/issues/$number"
+            issue=$(api "$path")
+            jq -e --argjson n "$number" 'type == "object" and .number == $n and (.state == "open" or .state == "closed") and has("status") and (.labels | type == "array")' <<< "$issue" >/dev/null
+            if jq -e '.pull_request != null' <<< "$issue" >/dev/null; then continue; fi
+            checked=$((checked + 1))
+            category=$(jq -r 'if .status == null then "unset" elif (.status.category | type) == "string" then .status.category else error("invalid status") end' <<< "$issue")
+            flagged=$(jq -r --arg label "$label" 'any(.labels[]; .name == $label)' <<< "$issue")
+            required=false
+            if [[ "$(jq -r .state <<< "$issue")" == open ]]; then
+              case "$category" in
+                planned|started) required=true ;;
+                draft|backlog|unset) ;;
+                *) echo '::error::Unexpected open issue status category'; exit 1 ;;
+              esac
+            fi
+            needs=false
+            if [[ "$required" == true ]]; then
+              values=$(api --paginate --slurp "$path/issue-field-values?per_page=100")
+              jq -e 'type == "array" and all(.[]; type == "array") and all(.[][]; type == "object" and (.issue_field_name | type == "string"))' <<< "$values" >/dev/null
+              priority=$(jq -r '[.[][] | select(.issue_field_name == "Priority")] | if length == 0 then "" elif length == 1 and .[0].data_type == "single_select" and (.[0].single_select_option.name | type == "string") then .[0].single_select_option.name else error("invalid Priority response") end' <<< "$values")
+              case "$priority" in P0|P1|P2|P3) ;; *) needs=true; missing=$((missing + 1));; esac
+            fi
+            [[ "$AUDIT_ONLY" == false ]] || continue
+            if [[ "$needs" == true && "$flagged" == false ]]; then
+              labels=$(api --paginate --slurp "repos/$REPOSITORY/labels?per_page=100")
+              jq -e 'type == "array" and all(.[]; type == "array")' <<< "$labels" >/dev/null
+              if ! jq -e --arg label "$label" 'any(.[][]; .name == $label)' <<< "$labels" >/dev/null; then
+                api -X POST "repos/$REPOSITORY/labels" -f name="$label" -f color='D93F0B' -f description='Active issue requires native Priority' >/dev/null
+              fi
+              api -X POST "$path/labels" -f "labels[]=$label" >/dev/null
+              added=$((added + 1))
+            elif [[ "$needs" == false && "$flagged" == true ]]; then
+              api -X DELETE "$path/labels/$label" >/dev/null
+              removed=$((removed + 1))
+            fi
+          done <<< "$numbers"
+          printf 'Priority reconciliation: %s checked, %s missing, %s flagged, %s cleared (audit-only: %s)\n' "$checked" "$missing" "$added" "$removed" "$AUDIT_ONLY"
+          if (( missing > 0 )); then echo '::warning::Active issues require a native Priority'; fi
