@@ -55,3 +55,7 @@ The `plan` output and `.release-plan.json` stay compatible with existing build/d
 ## Release batching pilot
 
 `actions/release-batch-plan` is a read-only planner consuming caller-owned verified component baselines and push timestamps. It makes no deployment or publication changes. See [release batching contract and rollback](docs/RELEASE-BATCHING.md); rollout is tracked in #2.
+
+## Missing issue priorities
+
+`priority-exceptions.yml` reconciles the `needs-priority` label using the caller repository's `GITHUB_TOKEN` (issues: write). Open issues in the planned or started status categories require a native Priority of P0–P3; draft, backlog, status-less and closed issues do not. The guard does not set Priority, status, rank, or Project membership, and never edits unrelated labels. The reserved label is created only when needed. Use the issues activity types opened, reopened, closed, status_changed, field_added and field_removed plus a scheduled reconciliation; the latter catches missed events and removes stale labels from closed issues. Manual runs default to audit-only. Do not use the project-local legacy field or paid issue agent for this check. See the private Project Index for policy and tracking.
